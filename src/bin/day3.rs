@@ -19,6 +19,9 @@ struct Found {
     squares_count: usize,
 }
 
+#[derive(Clone, Copy, Debug)]
+struct OutOfBounds;
+
 enum Entity {
     Tree,
     Ground,
@@ -33,47 +36,32 @@ struct Width(usize);
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 struct ColStart(usize);
 mod row {
-    use crate::{ColStart, Entity, Width};
-    use std::collections::{BTreeMap, BTreeSet};
+    use crate::{ColStart, Entity, OutOfBounds};
 
     #[derive(Default)]
     pub struct Row {
         entities: Vec<Entity>,
-        square_candidates: BTreeMap<Width, BTreeSet<ColStart>>,
     }
     impl Row {
         pub fn new(entities: Vec<Entity>) -> Self {
-            let mut square_candidates: BTreeMap<Width, BTreeSet<_>> = BTreeMap::new();
-            for (col_start, _) in entities
-                .iter()
-                .enumerate()
-                .filter(|(_, e)| matches!(e, Entity::Tree))
-            {
-                for (col_end, _) in entities
-                    .iter()
-                    .enumerate()
-                    .skip(col_start + 1)
-                    .filter(|(_, e)| matches!(e, Entity::Tree))
-                {
-                    let width = Width(col_end - col_start);
-                    let entry = square_candidates.entry(width).or_default();
-                    entry.insert(ColStart(col_start));
-                }
-            }
-
-            Self {
-                entities,
-                square_candidates,
-            }
+            Self { entities }
         }
         pub fn entities(&self) -> &[Entity] {
             &self.entities
         }
-        pub fn square_candidates(&self) -> impl Iterator<Item = (Width, &BTreeSet<ColStart>)> {
-            self.square_candidates.iter().map(|(w, cs)| (*w, cs))
+        pub fn iter_tree_cols(&self) -> impl Iterator<Item = ColStart> {
+            self.entities
+                .iter()
+                .enumerate()
+                .filter_map(|(col_start, entity)| {
+                    matches!(entity, Entity::Tree).then_some(ColStart(col_start))
+                })
         }
-        pub fn square_candidates_width(&self, width: Width) -> Option<&BTreeSet<ColStart>> {
-            self.square_candidates.get(&width)
+        pub fn is_tree(&self, col: usize) -> Result<bool, OutOfBounds> {
+            let Some(entity) = self.entities.get(col) else {
+                return Err(OutOfBounds);
+            };
+            Ok(matches!(entity, Entity::Tree))
         }
     }
 }
@@ -82,28 +70,73 @@ struct Square {
     row_start: usize,
     col_start: usize,
     size: usize,
+    offset_1: usize,
 }
 impl Grid {
+    fn is_tree(&self, (row, col): (usize, usize)) -> Result<bool, OutOfBounds> {
+        let Some(row) = self.rows.get(row) else {
+            return Err(OutOfBounds);
+        };
+        row.is_tree(col)
+    }
     fn find_squares(&self, mut visitor_fn: impl FnMut(Square)) {
         let Self { rows } = self;
         for (row_start, row) in rows.iter().enumerate() {
-            let starts = row.square_candidates();
-            // search corresponding rows below, to find the squares
-            for (width @ Width(size), col_starts) in starts {
-                let Some(ends) = rows
-                    .get(row_start + size)
-                    .and_then(|other_row| other_row.square_candidates_width(width))
-                else {
-                    continue;
-                };
-                let square_starts = col_starts.intersection(ends);
-                for &ColStart(col_start) in square_starts {
-                    let square = Square {
-                        row_start,
-                        col_start,
-                        size,
-                    };
-                    visitor_fn(square);
+            for ColStart(col_start) in row.iter_tree_cols() {
+                'size: for size in 1.. {
+                    let mut any_size_valid = false;
+                    'square: for offset_1 in 1..=size {
+                        let offset_2 = size - offset_1;
+                        // top-left verified, part of `iter_tree_cols`
+                        //
+                        // verify other 3 parts of the square are trees
+                        //
+                        // ```text
+                        //    X....v
+                        //    .    1
+                        //    .
+                        //    .
+                        //    .
+                        //   2<...v
+                        //        3
+                        // ```
+                        // 1 - size portion in x += offset_1, then y += offset_2
+                        // 2 - size portion in y += offset_1, then x -= offset_2
+                        // 3 - offset same as X --> 1, but from 2 to 3
+                        let result = (|| {
+                            let coords_1 = (row_start + offset_2, col_start + offset_1);
+                            let coords_2 = (row_start + offset_1, col_start.checked_sub(offset_2)?);
+                            let coords_3 = (coords_2.0 + offset_2, coords_2.1 + offset_1);
+                            let all = self.is_tree(coords_1).ok()?
+                                && self.is_tree(coords_2).ok()?
+                                && self.is_tree(coords_3).ok()?;
+                            Some(all)
+                        })();
+
+                        let Some(all) = result else {
+                            // out of bounds, size is too large for this top-left corner
+                            continue 'square;
+                        };
+
+                        any_size_valid = true;
+
+                        if !all {
+                            // check next
+                            continue 'square;
+                        }
+
+                        let square = Square {
+                            row_start,
+                            col_start,
+                            size,
+                            offset_1,
+                        };
+                        visitor_fn(square);
+                    }
+
+                    if !any_size_valid {
+                        break 'size;
+                    }
                 }
             }
         }
@@ -241,6 +274,11 @@ mod tests {
                      .##..
                      .....
                     ",
+                ],
+            ),
+            (
+                5, // 1 --> 5 with non-orthogonal
+                vec![
                     "
                      #.###
                      .##.#
@@ -266,6 +304,11 @@ mod tests {
                      .....
                      #.#.#
                     ",
+                ],
+            ),
+            (
+                4, // 2 --> 4 with non-orthogonal
+                vec![
                     "
                      #...#..
                      .......
@@ -275,6 +318,11 @@ mod tests {
                      .......
                      ..#...#
                     ",
+                ],
+            ),
+            (
+                3, // 2 --> 3 with non-orthogonal
+                vec![
                     "
                      .##..
                      .##.#
@@ -285,7 +333,7 @@ mod tests {
                 ],
             ),
             (
-                5,
+                6, // 5 --> 6 with non-orthogonal
                 vec![
                     "
                      #.#.#
@@ -297,7 +345,7 @@ mod tests {
                 ],
             ),
             (
-                30,
+                50, // 30 --> 50 with non-orthogonal
                 vec![
                     "
                      #####
@@ -305,6 +353,90 @@ mod tests {
                      #####
                      #####
                      #####
+                    ",
+                ],
+            ),
+            (
+                1,
+                vec![
+                    "
+                     #...#
+                     .....
+                     .....
+                     .....
+                     #...#
+                    ",
+                    "
+                     .#...
+                     ....#
+                     .....
+                     #....
+                     ...#.
+                    ",
+                    "
+                     ..#..
+                     .....
+                     #...#
+                     .....
+                     ..#..
+                    ",
+                    "
+                     ....#..
+                     .......
+                     #......
+                     .......
+                     ......#
+                     .......
+                     ..#....
+                    ",
+                ],
+            ),
+            (
+                6,
+                vec![
+                    "
+                     #..#..#
+                     .......
+                     .......
+                     #..#..#
+                     .......
+                     .......
+                     #..#..#
+                    ",
+                    "
+                     ..#....
+                     ....#..
+                     .#....#
+                     ...#...
+                     #....#.
+                     ..#....
+                     ....#..
+                    ",
+                ],
+            ),
+            (
+                5,
+                vec![
+                    "
+                     #.###
+                     .##.#
+                     ##.##
+                     .#.#.
+                     .##.#
+                    ",
+                ],
+            ),
+            (
+                196,
+                vec![
+                    "
+                     #######
+                     #######
+                     #######
+                     #######
+                     #######
+                     #######
+                     #######
                     ",
                 ],
             ),
