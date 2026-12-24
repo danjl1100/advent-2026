@@ -6,17 +6,15 @@ fn main() -> eyre::Result<()> {
     let found = day4(stdin().lines())?;
     dbg!(&found);
 
-    let Found {
-        shortest_lengths_sum,
-    } = found;
-    dbg!(shortest_lengths_sum);
+    let Found { shortest_length } = found;
+    dbg!(shortest_length);
 
     Ok(())
 }
 
 #[derive(Debug)]
 struct Found {
-    shortest_lengths_sum: usize,
+    shortest_length: usize,
 }
 
 fn day4<S, E>(lines: impl IntoIterator<Item = Result<S, E>>) -> eyre::Result<Found>
@@ -24,22 +22,20 @@ where
     S: AsRef<str> + std::fmt::Debug,
     E: std::error::Error + 'static + Send + Sync,
 {
-    let mut shortest_lengths_sum = 0;
+    let mut input = String::new();
     for line in lines {
         let line = line?;
-        let line = line.as_ref();
+        let line = line.as_ref().trim();
         if line.is_empty() {
             continue;
         }
-        let barcode: HoleyCode = line.parse()?;
-
-        let shortest_length = barcode.get_shortest_length();
-        shortest_lengths_sum += shortest_length;
+        input.push_str(line);
     }
 
-    Ok(Found {
-        shortest_lengths_sum,
-    })
+    let barcode: HoleyCode = input.parse()?;
+    let shortest_length = barcode.get_shortest_length();
+
+    Ok(Found { shortest_length })
 }
 
 #[derive(Clone)]
@@ -232,12 +228,10 @@ mod tests {
 
     #[track_caller]
     fn assert_uut(expected_length: usize, input: &str) -> eyre::Result<()> {
-        let Found {
-            shortest_lengths_sum,
-        } = day4(input.lines().map(Ok::<_, !>))?;
+        let Found { shortest_length } = day4(input.lines().map(Ok::<_, !>))?;
 
         assert_eq!(
-            shortest_lengths_sum, expected_length,
+            shortest_length, expected_length,
             "expected {expected_length} for input: {input:?}"
         );
 
@@ -254,29 +248,51 @@ mod tests {
             (5, "o??v???y"),
             (4, "??bg?v??"),
             (1, "??b?????"),
+            (
+                16,
+                "
+                 rro??
+                 ?g
+                 ?g???
+                 ??r?????
+                 ??g?
+                 ??
+                 yy?v?o
+                 ???v
+                 b?g??
+                 ?y??v?or
+                 ????r?o
+                 ??
+                 ?????
+                 ?r??v?r
+             ",
+            ),
         ];
 
         for (expected_length, input) in test_cases {
             assert_uut(expected_length, input)?;
         }
 
-        let (sum_length, combined_input) =
-            test_cases
-                .iter()
-                .fold((0, String::new()), |mut acc, (expected_length, input)| {
-                    use std::fmt::Write as _;
+        // REMOVED - only applies when it's individual lines (on day4 part 1)
+        if false {
+            let (sum_length, combined_input) =
+                test_cases
+                    .iter()
+                    .fold((0, String::new()), |mut acc, (expected_length, input)| {
+                        use std::fmt::Write as _;
 
-                    let (sum_length, combined_input) = &mut acc;
+                        let (sum_length, combined_input) = &mut acc;
 
-                    *sum_length += expected_length;
-                    if !combined_input.is_empty() {
-                        writeln!(combined_input).expect("infallible");
-                    }
-                    write!(combined_input, "{input}").expect("infallible");
+                        *sum_length += expected_length;
+                        if !combined_input.is_empty() {
+                            writeln!(combined_input).expect("infallible");
+                        }
+                        write!(combined_input, "{input}").expect("infallible");
 
-                    acc
-                });
-        assert_uut(sum_length, &combined_input)?;
+                        acc
+                    });
+            assert_uut(sum_length, &combined_input)?;
+        }
 
         Ok(())
     }
