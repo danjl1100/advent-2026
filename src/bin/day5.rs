@@ -37,23 +37,20 @@ where
     let actions = parse_actions(line)?;
 
     let just_zero: BTreeSet<_> = [Accumulator::default()].into_iter().collect();
-    let mut stack = vec![just_zero];
+    let mut all: BTreeSet<u64> = BTreeSet::new();
+    let mut old_values = just_zero;
     for _depth in 1..=3 {
-        let old_values = stack.last().expect("stack always nonempty");
         let mut new_values = BTreeSet::new();
         for &action in &actions {
-            for acc in old_values {
+            for &acc in &old_values {
                 new_values.insert(acc.apply(action)?);
             }
         }
-        stack.push(new_values);
+        all.extend(new_values.iter().copied().map(Accumulator::value));
+        old_values = new_values;
     }
-    let all_values = stack.into_iter().fold(BTreeSet::new(), |mut acc, elem| {
-        acc.extend(elem);
-        acc
-    });
 
-    let sum_of_3s: u64 = all_values.into_iter().map(Accumulator::value).sum();
+    let sum_of_3s: u64 = all.into_iter().sum();
     Ok(Found { sum_of_3s })
 }
 
