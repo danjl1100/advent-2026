@@ -3,7 +3,7 @@ name = "advent-2026"
 version = "0.0.0"
 edition = "2024"
 
-default-run = "day4"
+default-run = "day5"
 
 [dependencies]
 eyre = "0.6.14"
