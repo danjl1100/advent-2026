@@ -32,8 +32,6 @@ struct Grid {
     rows: Vec<Row>,
 }
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
-struct Width(usize);
-#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 struct ColStart(usize);
 mod row {
     use crate::{ColStart, Entity, OutOfBounds};
@@ -66,6 +64,7 @@ mod row {
     }
 }
 #[derive(Clone, Copy, Debug)]
+#[allow(unused, reason = "for debug only")]
 struct Square {
     row_start: usize,
     col_start: usize,
