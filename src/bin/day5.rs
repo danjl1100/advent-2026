@@ -1,4 +1,8 @@
-use std::{collections::BTreeSet, io::stdin, str::FromStr};
+use std::{
+    collections::{BTreeMap, BTreeSet},
+    io::stdin,
+    str::FromStr,
+};
 
 use self::accumulator::Accumulator;
 
@@ -8,8 +12,12 @@ fn main() -> eyre::Result<()> {
     let found = day5(stdin().lines())?;
     dbg!(&found);
 
-    let Found { sum_of_3s } = found;
+    let Found {
+        sum_of_3s,
+        sum_of_infinite,
+    } = found;
     dbg!(sum_of_3s);
+    dbg!(sum_of_infinite);
 
     Ok(())
 }
@@ -17,7 +25,11 @@ fn main() -> eyre::Result<()> {
 #[derive(Debug)]
 struct Found {
     sum_of_3s: u64,
+    sum_of_infinite: u64,
 }
+
+#[derive(Clone, Copy, Debug)]
+struct ToSearch;
 
 fn day5<S, E>(lines: impl IntoIterator<Item = Result<S, E>>) -> eyre::Result<Found>
 where
@@ -36,22 +48,49 @@ where
 
     let actions = parse_actions(line)?;
 
-    let just_zero: BTreeSet<_> = [Accumulator::default()].into_iter().collect();
-    let mut all: BTreeSet<u64> = BTreeSet::new();
-    let mut old_values = just_zero;
-    for _depth in 1..=3 {
+    let mut all = BTreeMap::new();
+    // start with initial zero state -> `ToSearch`
+    all.entry(Accumulator::default()).or_insert(Some(ToSearch));
+
+    let mut sum_of_3s = None::<u64>;
+    for depth in 1.. {
+        let old_values: Vec<_> = all
+            .iter()
+            .filter_map(|(acc, state)| state.map(|ToSearch| *acc))
+            .collect();
         let mut new_values = BTreeSet::new();
         for &action in &actions {
             for &acc in &old_values {
-                new_values.insert(acc.apply(action)?);
+                let new_acc = acc.apply(action)?;
+                if new_acc.value() < 10_000 {
+                    new_values.insert(new_acc);
+                }
             }
         }
-        all.extend(new_values.iter().copied().map(Accumulator::value));
-        old_values = new_values;
+        let new_values_empty = new_values.is_empty();
+        for new_value in new_values {
+            all.entry(new_value).or_insert(Some(ToSearch));
+        }
+        for value in &old_values {
+            let entry = all.get_mut(value).expect("old_values from all");
+            entry.take();
+        }
+
+        if depth == 3 {
+            sum_of_3s = Some(all.keys().map(|acc| acc.value()).sum());
+        }
+
+        if new_values_empty {
+            break;
+        }
     }
 
-    let sum_of_3s: u64 = all.into_iter().sum();
-    Ok(Found { sum_of_3s })
+    let sum_of_3s = sum_of_3s.expect("loop visited depth==3");
+    let sum_of_infinite: u64 = all.keys().map(|acc| acc.value()).sum();
+    Ok(Found {
+        sum_of_3s,
+        sum_of_infinite,
+    })
 }
 
 fn parse_actions(input: &str) -> eyre::Result<Vec<Action>> {
@@ -248,8 +287,12 @@ mod tests {
     fn sample() -> eyre::Result<()> {
         let input = "[9] [*9] [/2] [1->9] [oct] [bksp]";
 
-        let Found { sum_of_3s } = day5(input.lines().map(Ok::<_, !>))?;
+        let Found {
+            sum_of_3s,
+            sum_of_infinite,
+        } = day5(input.lines().map(Ok::<_, !>))?;
         assert_eq!(sum_of_3s, 4268);
+        assert_eq!(sum_of_infinite, 35332647);
 
         Ok(())
     }
